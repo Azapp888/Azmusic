@@ -1,16 +1,75 @@
 /**
- * 音乐文件元数据解析 + DeepSeek AI 推断
+ * 音乐文件元数据解析 + AI 推断
  * - 标签解析: 使用 music-metadata-browser 读取 mp3/flac 等文件的 ID3 / VorbisComment 标签
- * - AI 推断: 标签缺失/解析失败时,将文件名交给 DeepSeek(deepseek-chat)推断歌名/歌手/专辑
+ * - AI 推断: 标签缺失/解析失败时,将文件名交给 AI 推断歌名/歌手/专辑
+ * - 支持双提供商: DeepSeek 官方 / 阿里云百炼(OpenAI 兼容模式)
  */
 
 import { parseBlob } from "music-metadata-browser";
 
+// ========== AI 提供商配置 ==========
+export type AiProvider = "deepseek" | "aliyun";
+
 export const DEEPSEEK_API_URL = "https://api.deepseek.com/chat/completions";
 export const DEEPSEEK_MODEL = "deepseek-chat";
 
+/** 阿里云百炼(华北2北京)OpenAI 兼容模式地址 + DeepSeek V4 Flash 模型 */
+export const ALIYUN_API_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions";
+export const ALIYUN_MODEL = "deepseek-v4-flash-0731";
+
+/** 当前 AI 提供商在 localStorage 中的存储键 */
+export const LS_AI_PROVIDER = "azmusic_ai_provider";
 /** DeepSeek API Key 在 localStorage 中的存储键 */
 export const LS_DEEPSEEK_KEY = "azmusic_deepseek_key";
+/** 阿里云百炼 API Key 在 localStorage 中的存储键 */
+export const LS_ALIYUN_KEY = "azmusic_aliyun_key";
+
+/** 读取当前 AI 提供商(默认 DeepSeek) */
+export function getAiProvider(): AiProvider {
+  try {
+    const v = localStorage.getItem(LS_AI_PROVIDER);
+    return v === "aliyun" ? "aliyun" : "deepseek";
+  } catch {
+    return "deepseek";
+  }
+}
+
+/** 保存当前 AI 提供商 */
+export function saveAiProvider(provider: AiProvider): void {
+  try {
+    if (provider === "aliyun") {
+      localStorage.setItem(LS_AI_PROVIDER, "aliyun");
+    } else {
+      localStorage.removeItem(LS_AI_PROVIDER);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+/** 按当前提供商返回 API 地址 */
+export function getAiEndpoint(): string {
+  return getAiProvider() === "aliyun" ? ALIYUN_API_URL : DEEPSEEK_API_URL;
+}
+
+/** 按当前提供商返回模型名 */
+export function getAiModel(): string {
+  return getAiProvider() === "aliyun" ? ALIYUN_MODEL : DEEPSEEK_MODEL;
+}
+
+/** 按当前提供商返回 API Key */
+export function getAiApiKey(): string {
+  return getAiProvider() === "aliyun" ? getAliyunKey() : getDeepSeekKey();
+}
+
+/** 按当前提供商保存 API Key */
+export function saveAiApiKey(key: string): void {
+  if (getAiProvider() === "aliyun") {
+    saveAliyunKey(key);
+  } else {
+    saveDeepSeekKey(key);
+  }
+}
 
 export interface ParsedMusicInfo {
   title: string;
@@ -101,14 +160,14 @@ export async function parseMusicFile(file: File): Promise<{ ok: boolean; info: P
 export async function inferWithDeepSeek(fileName: string, apiKey: string): Promise<AiInference | null> {
   const cleanName = stripExtension(fileName) || fileName;
   try {
-    const res = await fetch(DEEPSEEK_API_URL, {
+    const res = await fetch(getAiEndpoint(), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: DEEPSEEK_MODEL,
+        model: getAiModel(),
         messages: [
           {
             role: "system",
@@ -153,6 +212,28 @@ export function saveDeepSeekKey(key: string): void {
       localStorage.setItem(LS_DEEPSEEK_KEY, key.trim());
     } else {
       localStorage.removeItem(LS_DEEPSEEK_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+/** 读取已保存的阿里云百炼 API Key */
+export function getAliyunKey(): string {
+  try {
+    return localStorage.getItem(LS_ALIYUN_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+/** 保存阿里云百炼 API Key */
+export function saveAliyunKey(key: string): void {
+  try {
+    if (key.trim()) {
+      localStorage.setItem(LS_ALIYUN_KEY, key.trim());
+    } else {
+      localStorage.removeItem(LS_ALIYUN_KEY);
     }
   } catch {
     // ignore
@@ -240,6 +321,39 @@ async function searchItunes(term: string, entity: "album" | "song"): Promise<any
   return Array.isArray(data?.results) ? data.results : [];
 }
 
+/** 与 albumStore 一致的数据后端地址(同源相对路径) */
+const DATA_API_BASE = import.meta.env.VITE_DATA_URL || "https://azmusicservice.azayu.top";
+
+export interface NeteaseSearchItem {
+  name: string;      // 专辑名/歌手名/歌名
+  artist: string;    // 歌手
+  cover: string;     // 封面 URL
+  album?: string;    // 歌曲搜索时的所属专辑
+  releaseDate?: string;
+}
+
+/**
+ * 通过服务器代理搜索网易云(专辑/歌手/歌曲)。
+ * 服务器端捕获网页接口并转发,浏览器无需处理跨域;失败返回空数组。
+ */
+export async function searchNetease(
+  keyword: string,
+  type: "album" | "artist" | "song" = "album",
+): Promise<NeteaseSearchItem[]> {
+  const kw = keyword.trim();
+  if (!kw) return [];
+  try {
+    const res = await fetch(
+      `${DATA_API_BASE}/api/azmusic/search/netease?kw=${encodeURIComponent(kw)}&type=${type}`,
+    );
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data?.results) ? data.results : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * 调用 DeepSeek 为专辑生成简介文案。
  * 传入专辑名与歌手名,返回一段 2-3 句的中文简介;失败返回空字符串。
@@ -251,14 +365,14 @@ export async function generateAlbumDescription(
 ): Promise<string> {
   if (!albumName.trim() || !apiKey) return "";
   try {
-    const res = await fetch(DEEPSEEK_API_URL, {
+    const res = await fetch(getAiEndpoint(), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: DEEPSEEK_MODEL,
+        model: getAiModel(),
         messages: [
           {
             role: "system",
@@ -287,14 +401,14 @@ export async function generateAlbumDescription(
 export async function generateArtistBio(artistName: string, apiKey: string): Promise<string> {
   if (!artistName.trim() || !apiKey) return "";
   try {
-    const res = await fetch(DEEPSEEK_API_URL, {
+    const res = await fetch(getAiEndpoint(), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: DEEPSEEK_MODEL,
+        model: getAiModel(),
         messages: [
           {
             role: "system",
@@ -343,14 +457,14 @@ export async function generateAnnouncementTitles(
 ): Promise<AnnouncementTitles | null> {
   if (!context.trim() || !apiKey) return null;
   try {
-    const res = await fetch(DEEPSEEK_API_URL, {
+    const res = await fetch(getAiEndpoint(), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: DEEPSEEK_MODEL,
+        model: getAiModel(),
         messages: [
           {
             role: "system",
@@ -412,14 +526,14 @@ export async function classifyAlbumWithAI(
 ): Promise<string | null> {
   if (!context.trim() || !apiKey) return null;
   try {
-    const res = await fetch(DEEPSEEK_API_URL, {
+    const res = await fetch(getAiEndpoint(), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: DEEPSEEK_MODEL,
+        model: getAiModel(),
         messages: [
           {
             role: "system",

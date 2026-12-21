@@ -24,7 +24,8 @@ scp -r dist/* "$SRV:$REMOTE_WEB/"
 
 echo "== 2/3 部署数据后端 server.js(CORS 修复) 并重启 8004 =="
 scp server/server.js "$SRV:$REMOTE_AZMUSIC_SERVER/"
-ssh "$SRV" "cd $REMOTE_AZMUSIC_SERVER && (pkill -f 'node server.js' || true) && sleep 1 && (nohup node server.js >> backend.log 2>&1 &)"
+# CORS_ORIGINS 放行 Web 生产域名(azmusic.azayu.top)与安卓 WebView(https://localhost)
+ssh "$SRV" "cd $REMOTE_AZMUSIC_SERVER && (pkill -f 'node server.js' || true) && sleep 1 && (CORS_ORIGINS='http://192.168.101.69:3006,https://localhost,https://azmusic.azayu.top' nohup node server.js >> backend.log 2>&1 &)"
 
 echo "== 3/3 部署 AzappLogin clients.json(OAuth 回调修复) 并重启 =="
 scp "$HOME/Documents/Kaifa_venue/Linux/Html/AzappLogin/data/clients.json" "$SRV:$REMOTE_LOGIN/data/"

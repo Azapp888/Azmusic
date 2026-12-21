@@ -34,5 +34,5 @@ echo "== 4/4 验证 =="
 sleep 3
 curl -s -o /dev/null -w "azapplogin.azayu.top/api/auth/check   -> HTTP %{http_code}\n" https://azapplogin.azayu.top/api/auth/check
 curl -s -o /dev/null -w "azmusic.azayu.top/                    -> HTTP %{http_code}\n" https://azmusic.azayu.top/
-curl -s -o /dev/null -w "azmusic.azayu.top/api/azmusic/data    -> HTTP %{http_code}\n" https://azmusic.azayu.top/api/azmusic/data
+curl -s -o /dev/null -w "azmusicservice.azayu.top/api/azmusic/data -> HTTP %{http_code}\n" https://azmusicservice.azayu.top/api/azmusic/data
 echo "完成。若验证有 4xx/5xx,按上方路径确认后重试。"

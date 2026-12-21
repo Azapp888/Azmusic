@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { useAlbumStore, useUserStore, CATEGORIES } from "@/stores";
 import { listFileIds, getFile, uploadFileToServer } from "@/utils/fileStorage";
-import { getDeepSeekKey, saveDeepSeekKey, searchAlbumInfo, searchAlbumByTrack, generateAlbumDescription, generateArtistBio, generateAnnouncementTitles, classifyAlbumWithAI, type AnnouncementTitles } from "@/utils/musicMetadata";
+import { getAiApiKey, saveAiApiKey, getAiProvider, saveAiProvider, getAliyunKey, getDeepSeekKey, searchAlbumInfo, searchAlbumByTrack, searchNetease, generateAlbumDescription, generateArtistBio, generateAnnouncementTitles, classifyAlbumWithAI, type AnnouncementTitles, type AiProvider } from "@/utils/musicMetadata";
 import { organizeAlbumsWithAI } from "@/utils/aiOrganize";
 import { AddAlbumModal } from "@/components/admin/AddAlbumModal";
 import { ImportSongsModal } from "@/components/admin/ImportSongsModal";
@@ -147,7 +147,7 @@ function DashboardTab() {
       }
       setSyncResult(
         `同步完成:本机 ${ids.length} 个音频,成功上传 ${uploaded} 个,失败 ${failed} 个` +
-          (failed > 0 ? "(请检查服务器跨域配置,允许 azmusic.azayu.top 访问)" : ""),
+          (failed > 0 ? "(请检查服务器跨域配置,允许 azmusicservice.azayu.top 访问)" : ""),
       );
     } catch {
       setSyncResult("同步失败,请稍后重试");
@@ -266,17 +266,63 @@ function AlbumsTab() {
 
   /** AI 整理:缺封面的联网搜索补封面,缺简介的用 DeepSeek 生成 */
   const organizeAlbums = async () => {
-    const { updateAlbum } = useAlbumStore.getState();
-    const apiKey = getDeepSeekKey();
+    const { updateAlbum, removeDuplicateTracks } = useAlbumStore.getState();
+    const apiKey = getAiApiKey();
     if (!apiKey) {
       setOrgResult("未配置 DeepSeek API Key,仅进行 iTunes 联网搜索补封面,简介需手动填写");
     }
     setOrganizing(true);
     setOrgResult("");
+    // 第一步:自动删除重复歌曲(同专辑内同名仅保留第一首)
+    const dupRemoved = removeDuplicateTracks();
     let coverFixed = 0;
     let descFixed = 0;
     let catFixed = 0;
+    let unknownFixed = 0; // 未知专辑联网搜索补全数
+    const placeholders = ["未命名专辑", "未知专辑", "未知名专辑"];
+    const isUnknownName = (name: string) => !name.trim() || placeholders.some((p) => name.includes(p));
+
     for (const album of [...albums]) {
+      // ===== 未知专辑:用歌曲名联网搜索专辑名 + 封面(网易云优先,回退 iTunes) =====
+      if (isUnknownName(album.name)) {
+        try {
+          const firstTrack = album.tracks.find((t) => t.name.trim());
+          const kw = firstTrack?.name || album.artist;
+          let info: { name?: string; cover?: string; releaseDate?: string } | null = null;
+          if (kw) {
+            // 先尝试网易云按歌曲搜(可同时拿到专辑名+封面)
+            const neteaseSongs = await searchNetease(`${kw} ${album.artist}`.trim(), "song");
+            if (neteaseSongs.length > 0 && neteaseSongs[0].album) {
+              info = {
+                name: neteaseSongs[0].album,
+                cover: neteaseSongs[0].cover,
+                releaseDate: neteaseSongs[0].releaseDate,
+              };
+            } else {
+              // 回退:按歌曲名 iTunes 搜索所属专辑
+              const it = await searchAlbumByTrack(firstTrack?.name || "", album.artist);
+              if (it) {
+                info = { name: it.name, cover: it.coverUrl, releaseDate: it.releaseDate };
+              }
+            }
+          }
+          if (info?.name) {
+            const newName = String(info.name).trim();
+            const patch: Partial<Album> = {
+              name: newName,
+              tracks: album.tracks.map((t) => ({ ...t, albumName: newName })),
+            };
+            if (info.cover) patch.cover = info.cover;
+            if (info.releaseDate) patch.releaseDate = info.releaseDate;
+            updateAlbum(album.id, patch);
+            unknownFixed++;
+            if (info.cover) coverFixed++;
+            continue; // 已补全,跳过后续普通逻辑
+          }
+        } catch {
+          /* ignore */
+        }
+      }
       if (!album.cover) {
         try {
           const info = await searchAlbumInfo(album.name, album.artist);
@@ -309,7 +355,6 @@ function AlbumsTab() {
     // ===== AI 批量整理:专辑名(杜绝"未命名专辑") + 主题色封面 + 同名专辑合并 =====
     let renamedCount = 0;
     let mergedCount = 0;
-    const placeholders = ["未命名专辑", "未知专辑", "未知名专辑"];
     const aiResults = apiKey
       ? await organizeAlbumsWithAI(
           albums.map((a) => ({
@@ -372,7 +417,7 @@ function AlbumsTab() {
 
     setOrganizing(false);
     setOrgResult(
-      `AI 整理完成:修正专辑名 ${renamedCount} 张,合并同名专辑 ${mergedCount} 组,补全封面 ${coverFixed} 张,生成简介 ${descFixed} 个,自动分类 ${catFixed} 个` +
+      `AI 整理完成:自动删除重复歌曲 ${dupRemoved} 首,联网补全未知专辑 ${unknownFixed} 张,修正专辑名 ${renamedCount} 张,合并同名专辑 ${mergedCount} 组,补全封面 ${coverFixed} 张,生成简介 ${descFixed} 个,自动分类 ${catFixed} 个` +
         (apiKey ? "" : "(未配置 API Key,专辑名/封面/简介未自动整理)"),
     );
   };
@@ -510,7 +555,7 @@ function AlbumsTab() {
 
 /* ==================== 歌手管理 ==================== */
 function ArtistsTab() {
-  const { artists, updateArtist } = useAlbumStore();
+  const { artists, updateArtist, deleteArtist } = useAlbumStore();
   const [editing, setEditing] = useState<Artist | null>(null);
   const [organizing, setOrganizing] = useState(false);
   const [orgResult, setOrgResult] = useState("");
@@ -526,6 +571,16 @@ function ArtistsTab() {
     setBio(artist.bio);
     setFans(artist.fans);
     setAvatar(artist.avatar);
+  };
+
+  const handleDelete = (artist: Artist) => {
+    const albumCount = artist.albums?.length || 0;
+    const msg =
+      albumCount > 0
+        ? `确定删除歌手「${artist.name}」吗？将同时删除其名下 ${albumCount} 张专辑及全部歌曲，此操作不可恢复。`
+        : `确定删除歌手「${artist.name}」吗？此操作不可恢复。`;
+    if (!window.confirm(msg)) return;
+    deleteArtist(artist.id);
   };
 
   const handleSave = () => {
@@ -545,7 +600,7 @@ function ArtistsTab() {
     const { updateArtist: upd, normalizeArtists } = useAlbumStore.getState();
     // 第一步:歌手规范化 - 同名合并、带分隔符("A / B")的拆分成独立歌手
     const norm = normalizeArtists();
-    const apiKey = getDeepSeekKey();
+    const apiKey = getAiApiKey();
     if (!apiKey) {
       setOrgResult("未配置 DeepSeek API Key,仅进行 iTunes 联网搜索补头像,简介需手动填写");
     }
@@ -553,9 +608,46 @@ function ArtistsTab() {
     setOrgResult(`歌手规范化完成:合并 ${norm.merged} 个,拆分 ${norm.split} 个,删除无歌曲歌手 ${norm.removed} 个`);
     let avatarFixed = 0;
     let bioFixed = 0;
+    let unknownFixed = 0; // 未知歌手联网搜索补全数
+    const UNKNOWN_ARTIST_NAMES = ["未知歌手", "未知艺人", "未知", "Unknown Artist", "Unknown"];
+    const isUnknownArtistName = (name: string) =>
+      !name.trim() || UNKNOWN_ARTIST_NAMES.some((p) => name.includes(p));
     // 使用规范化后的歌手列表
     const currentArtists = useAlbumStore.getState().artists;
     for (const artist of [...currentArtists]) {
+      // ===== 未知歌手:用专辑内歌曲名联网搜索真实歌手名(网易云优先) =====
+      if (isUnknownArtistName(artist.name)) {
+        try {
+          const st = useAlbumStore.getState();
+          const sampleTrack = st.albums
+            .filter((a) => a.artistId === artist.id)
+            .flatMap((a) => a.tracks)
+            .find((t) => t.name.trim());
+          const kw = sampleTrack?.name || artist.albums[0]?.name || "";
+          const neteaseArtists = kw ? await searchNetease(kw, "artist") : [];
+          const hit =
+            neteaseArtists.find((r) => r.name && !isUnknownArtistName(r.name)) || neteaseArtists[0];
+          if (hit?.name && !isUnknownArtistName(hit.name)) {
+            const newName = String(hit.name).trim();
+            // 更新歌手名 + 头像
+            upd(artist.id, { name: newName, ...(hit.cover ? { avatar: hit.cover } : {}) });
+            if (hit.cover) avatarFixed++;
+            // 同步所有关联专辑/歌曲的歌手名
+            for (const album of st.albums) {
+              if (album.artistId === artist.id) {
+                st.updateAlbum(album.id, {
+                  artist: newName,
+                  tracks: album.tracks.map((t) => ({ ...t, artist: newName })),
+                });
+              }
+            }
+            unknownFixed++;
+            continue; // 已补全,跳过常规头像/简介逻辑
+          }
+        } catch {
+          /* ignore */
+        }
+      }
       if (!artist.avatar) {
         try {
           // 用 iTunes 搜索该歌手的专辑封面作为头像
@@ -577,7 +669,7 @@ function ArtistsTab() {
       }
     }
     setOrganizing(false);
-    setOrgResult(`歌手规范化完成:合并 ${norm.merged} 个,拆分 ${norm.split} 个,删除无歌曲歌手 ${norm.removed} 个;AI 整理:补全头像 ${avatarFixed} 位,生成简介 ${bioFixed} 位`);
+    setOrgResult(`歌手规范化完成:合并 ${norm.merged} 个,拆分 ${norm.split} 个,删除无歌曲歌手 ${norm.removed} 个;AI 整理:联网补全未知歌手 ${unknownFixed} 位,补全头像 ${avatarFixed} 位,生成简介 ${bioFixed} 位`);
   };
 
   return (
@@ -617,6 +709,13 @@ function ArtistsTab() {
               title="编辑"
             >
               <Edit className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => handleDelete(artist)}
+              className="p-2 rounded-lg text-surface-400 hover:text-red-500 hover:bg-red-50 transition-colors"
+              title="删除歌手"
+            >
+              <Trash2 className="w-4 h-4" />
             </button>
           </div>
         ))}
@@ -720,7 +819,7 @@ function RecommendTab() {
       setAiNotice("请先选择专辑");
       return;
     }
-    const apiKey = getDeepSeekKey();
+    const apiKey = getAiApiKey();
     if (!apiKey) {
       setAiNotice("未配置 DeepSeek API Key,请先在「设置」中填写");
       return;
@@ -952,12 +1051,20 @@ function RecommendTab() {
 
 /* ==================== 设置 ==================== */
 function SettingsTab() {
-  const [key, setKey] = useState(getDeepSeekKey());
+  const [provider, setProvider] = useState<AiProvider>(getAiProvider());
+  const [key, setKey] = useState(getAiApiKey());
   const [show, setShow] = useState(false);
   const [saved, setSaved] = useState(false);
 
+  const switchProvider = (p: AiProvider) => {
+    saveAiProvider(p);
+    setProvider(p);
+    setKey(p === "aliyun" ? getAliyunKey() : getDeepSeekKey());
+    setSaved(false);
+  };
+
   const handleSave = () => {
-    saveDeepSeekKey(key.trim());
+    saveAiApiKey(key.trim());
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
   };
@@ -967,17 +1074,53 @@ function SettingsTab() {
       <div className="card p-6">
         <h2 className="flex items-center gap-2 text-lg font-bold text-surface-900 mb-1">
           <Sparkles className="w-5 h-5 text-purple-500" />
-          DeepSeek AI 识别
+          AI 智能识别
         </h2>
         <p className="text-sm text-surface-500 mb-4">
-          批量导入歌曲时,标签解析失败的曲目将根据文件名调用 DeepSeek 推断歌名 / 歌手 / 专辑。
+          批量导入歌曲时,标签解析失败的曲目将根据文件名调用 AI 推断歌名 / 歌手 / 专辑。
         </p>
+
+        {/* 提供商选择 */}
+        <div className="flex items-center gap-2 mb-4">
+          <span className="text-sm text-surface-600">AI 提供商:</span>
+          <button
+            onClick={() => switchProvider("deepseek")}
+            className={`px-4 py-1.5 rounded-full text-sm font-medium transition-all ${
+              provider === "deepseek"
+                ? "bg-gradient-to-r from-primary-500 to-primary-600 text-white shadow-md"
+                : "bg-surface-100 text-surface-600 hover:bg-surface-200"
+            }`}
+          >
+            DeepSeek 官方
+          </button>
+          <button
+            onClick={() => switchProvider("aliyun")}
+            className={`px-4 py-1.5 rounded-full text-sm font-medium transition-all ${
+              provider === "aliyun"
+                ? "bg-gradient-to-r from-primary-500 to-primary-600 text-white shadow-md"
+                : "bg-surface-100 text-surface-600 hover:bg-surface-200"
+            }`}
+          >
+            阿里云百炼
+          </button>
+        </div>
+
+        {provider === "aliyun" && (
+          <p className="text-xs text-surface-400 mb-3">
+            模型: deepseek-v4-flash-0731(OpenAI 兼容模式,dashscope.aliyuncs.com)
+          </p>
+        )}
+
         <div className="flex items-center gap-2">
           <input
             type={show ? "text" : "password"}
             value={key}
             onChange={(e) => setKey(e.target.value)}
-            placeholder="sk-...(DeepSeek API Key)"
+            placeholder={
+              provider === "aliyun"
+                ? "sk-...(阿里云百炼 API Key,在百炼控制台获取)"
+                : "sk-...(DeepSeek API Key)"
+            }
             className="input flex-1"
           />
           <button onClick={() => setShow((v) => !v)} className="btn-ghost whitespace-nowrap">
@@ -990,7 +1133,9 @@ function SettingsTab() {
         </div>
         {saved && <p className="text-xs text-emerald-600 mt-2">已保存</p>}
         <p className="text-xs text-surface-400 mt-3">
-          Key 仅保存在本浏览器(localStorage),用于请求 api.deepseek.com,不会上传到其他服务器。
+          {provider === "aliyun"
+            ? "Key 仅保存在本浏览器(localStorage),用于请求 dashscope.aliyuncs.com,不会上传到其他服务器。"
+            : "Key 仅保存在本浏览器(localStorage),用于请求 api.deepseek.com,不会上传到其他服务器。"}
         </p>
       </div>
     </div>

@@ -10,10 +10,12 @@ import {
   Repeat,
   Repeat1,
   ListMusic,
+  Download,
 } from "lucide-react";
 import { usePlayerStore, useUserStore } from "@/stores";
 import { formatTime } from "@/lib/utils";
 import { CoverArt } from "@/components/common/CoverArt";
+import { downloadTrack } from "@/utils/download";
 
 /**
  * 弹出式播放器(非全屏)
@@ -65,6 +67,17 @@ export function FullPlayer() {
       removeFavoriteTrack(currentTrack.id);
     } else {
       addFavoriteTrack(currentTrack.id);
+    }
+  };
+
+  const handleDownload = async () => {
+    if (!currentTrack) return;
+    const result = await downloadTrack(currentTrack);
+    try {
+      const msg = result.ok ? result.message : result.message;
+      alert(msg);
+    } catch {
+      /* ignore */
     }
   };
 
@@ -125,10 +138,10 @@ export function FullPlayer() {
           </button>
         </div>
 
-        {/* 中部:正方形圆角封面(播放放大/暂停缩小) */}
+        {/* 中部:正方形圆角封面(播放放大/暂停缩小),小屏自适应 */}
         <div className="relative flex-1 flex items-center justify-center px-8 py-4 overflow-hidden">
           <div
-            className="relative w-[240px] h-[240px] p-3 rounded-[32px] flex items-center justify-center"
+            className="relative w-[min(58vw,240px)] h-[min(58vw,240px)] aspect-square p-3 rounded-[32px] flex items-center justify-center"
             style={{
               background:
                 "linear-gradient(135deg, rgba(255,255,255,0.7) 0%, rgba(255,255,255,0.25) 100%)",
@@ -215,9 +228,16 @@ export function FullPlayer() {
             </div>
           </div>
 
-          {/* 辅助行:音量 + 列表 */}
+          {/* 辅助行:下载 + 音量 + 列表 */}
           <div className="flex items-center justify-between mt-2">
             <div className="flex items-center gap-1">
+              <button
+                onClick={handleDownload}
+                title="下载歌曲"
+                className="p-2 rounded-full text-surface-500 hover:text-primary-600 active:scale-95 transition-colors"
+              >
+                <Download className="w-5 h-5" />
+              </button>
               <button
                 onClick={toggleMute}
                 title={isMuted ? "取消静音" : "静音"}

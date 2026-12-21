@@ -1,4 +1,4 @@
-import { DEEPSEEK_API_URL, DEEPSEEK_MODEL } from "./musicMetadata";
+import { getAiEndpoint, getAiModel } from "./musicMetadata";
 
 /** 参与 AI 整理的专辑输入 */
 export interface AlbumOrganizeInput {
@@ -28,14 +28,14 @@ export async function organizeAlbumsWithAI(
 ): Promise<AlbumOrganizeResult[] | null> {
   if (albums.length === 0 || !apiKey) return null;
   try {
-    const res = await fetch(DEEPSEEK_API_URL, {
+    const res = await fetch(getAiEndpoint(), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: DEEPSEEK_MODEL,
+        model: getAiModel(),
         messages: [
           {
             role: "system",

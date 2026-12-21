@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { Play, Pause, Search } from "lucide-react";
 import { useAlbumStore, usePlayerStore } from "@/stores";
 import { CoverArt } from "@/components/common/CoverArt";
+import { DownloadButton } from "@/components/common/DownloadButton";
 import { formatTime } from "@/lib/utils";
 
 type TabKey = "tracks" | "albums" | "artists";
@@ -116,6 +117,7 @@ export function SearchPage() {
                       <span className="text-xs text-surface-400 tabular-nums hidden sm:block">
                         {formatTime(track.duration)}
                       </span>
+                      <DownloadButton track={track} />
                     </div>
                   );
                 })

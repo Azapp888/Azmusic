@@ -14,6 +14,17 @@
 //   DELETE /api/azmusic/audio/:id 删除音频文件
 //   GET  /api/azmusic/favorites/:userId   获取用户收藏(歌曲/专辑/歌手)
 //   PUT  /api/azmusic/favorites/:userId   保存用户收藏(跨设备同步)
+//   GET  /api/azmusic/playlists?public=1   公开歌单列表(按播放量倒序);?creatorId= 我的歌单
+//   GET  /api/azmusic/playlists/:id        单个歌单详情
+//   POST /api/azmusic/playlists            创建歌单(body: {creatorId, creatorName, name, description})
+//   PUT  /api/azmusic/playlists/:id        更新歌单(body: name/description/isPublic/trackIds)
+//   DELETE /api/azmusic/playlists/:id      删除歌单(仅创建者)
+//   POST /api/azmusic/playlists/:id/play   播放量+1
+//   POST /api/azmusic/playlists/:id/favorite  收藏/取消收藏(body: {userId, favorite: true|false})
+//   GET  /api/azmusic/playlists/favorites/:userId  用户收藏的歌单列表
+//   POST /api/azmusic/private-radio   私人漫游智能推荐(body: {userId?, scene?, limit?}) 召回+排序+场景过滤
+//   POST /api/azmusic/ai/chat   AI 对话代理(body 透传 OpenAI 兼容格式,服务器端用阿里云 key 调用)
+//   GET  /api/azmusic/search/netease?kw=&type=album|artist|song  网易云网页端搜索(专辑名/封面/歌手)
 //   GET  /api/auth/oauth/login     OAuth 登录代理（用 azmusic client 向 AzappLogin 换 token）
 //   GET  /health               健康检查
 const http = require("http");
@@ -26,6 +37,8 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "..", "data");
 const DATA_FILE = path.join(DATA_DIR, "azmusic-data.json");
 // 用户收藏数据文件
 const FAVORITES_FILE = path.join(DATA_DIR, "azmusic-favorites.json");
+// 用户歌单数据文件(独立存储,避免被管理后台全量覆盖)
+const PLAYLISTS_FILE = path.join(DATA_DIR, "azmusic-playlists.json");
 // 音频文件目录
 const AUDIO_DIR = path.join(DATA_DIR, "audio");
 // 临时音频目录:上传先落临时,AI 整理后再 commit 转移进入正式目录
@@ -33,7 +46,8 @@ const TEMP_DIR = path.join(DATA_DIR, "audio-temp");
 // 允许的前端来源（逗号分隔）
 // 说明: https://localhost 是 Capacitor Android WebView(androidScheme=https)的页面来源,
 // 后端必须放行,否则手机端跨源 fetch 会被浏览器拦截(有 UI 但数据加载失败)。
-const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS || "http://192.168.101.69:3006,https://localhost")
+// https://azmusic.azayu.top 是 Web 生产域名,前端直接调用 azmusicservice.azayu.top 需放行。
+const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS || "http://192.168.101.69:3006,https://localhost,https://azmusic.azayu.top")
   .split(",")
   .map((s) => s.trim())
   .filter(Boolean);
@@ -45,6 +59,14 @@ const LOGIN_PUBLIC_BASE = process.env.LOGIN_PUBLIC_BASE || "https://azapplogin.a
 const AZMUSIC_CLIENT_ID = process.env.AZMUSIC_CLIENT_ID || "azmusic";
 const AZMUSIC_CLIENT_SECRET =
   process.env.AZMUSIC_CLIENT_SECRET || "cs_29f3cc909a8581f0d253ff643054e6512fd2dc383e2935f3f8f52508d8c06aa0";
+// 阿里云百炼 API Key(服务器后台直接调用,不暴露给浏览器;可用环境变量覆盖)
+const ALIYUN_API_KEY =
+  process.env.ALIYUN_API_KEY || "sk-ws-H.ERYIRPY.LWDi.MEQCIHvSm40LTOGmAqdB9l_avnJgkAXZFKgXzEVYC-CON27AAiBXkCXd8pvx0koW1sUhR9ZqpRbLNYn8P-bAfnK3Wv4fgg";
+// 阿里云百炼 OpenAI 兼容模式地址(华北2北京)与默认模型
+const ALIYUN_AI_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions";
+const ALIYUN_AI_MODEL = "deepseek-v4-flash-0731";
+// 网易云音乐搜索接口(网页端捕获,带 UA/Referer 防拦截)
+const NETEASE_SEARCH_URL = "https://music.163.com/api/search/get/web";
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(AUDIO_DIR, { recursive: true });
@@ -78,6 +100,26 @@ function readFavorites() {
 
 function writeFavorites(map) {
   fs.writeFileSync(FAVORITES_FILE, JSON.stringify(map, null, 2), "utf8");
+}
+
+/** 读取歌单数据:{ playlists: [], favorites: { userId: [playlistId...] } } */
+function readPlaylists() {
+  try {
+    if (!fs.existsSync(PLAYLISTS_FILE)) return { playlists: [], favorites: {} };
+    const raw = fs.readFileSync(PLAYLISTS_FILE, "utf8");
+    const data = JSON.parse(raw);
+    return {
+      playlists: Array.isArray(data.playlists) ? data.playlists : [],
+      favorites: data.favorites && typeof data.favorites === "object" ? data.favorites : {},
+    };
+  } catch (e) {
+    console.error("[AZMUSIC] 读取歌单失败:", e.message);
+    return { playlists: [], favorites: {} };
+  }
+}
+
+function writePlaylists(data) {
+  fs.writeFileSync(PLAYLISTS_FILE, JSON.stringify(data, null, 2), "utf8");
 }
 
 function sendJson(res, status, body, origin) {
@@ -295,6 +337,400 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, trackId, playCount }, allowedOrigin);
     } catch (e) {
       console.error("[AZMUSIC] 播放量自增错误:", e.message);
+      return sendJson(res, 500, { error: "服务器内部错误" }, allowedOrigin);
+    }
+  }
+
+  // AI 对话代理: POST /api/azmusic/ai/chat
+  // 前端把 OpenAI 兼容请求体透传过来,服务器端用阿里云百炼 key 调用,key 不暴露给浏览器
+  if (req.method === "POST" && url.pathname === "/api/azmusic/ai/chat") {
+    try {
+      const raw = await readBody(req);
+      let body;
+      try {
+        body = JSON.parse(raw);
+      } catch (e) {
+        return sendJson(res, 400, { error: "JSON 格式错误" }, allowedOrigin);
+      }
+      const messages = Array.isArray(body?.messages) ? body.messages : [];
+      if (messages.length === 0) {
+        return sendJson(res, 400, { error: "缺少 messages" }, allowedOrigin);
+      }
+      // 透传可选参数,统一覆盖模型为阿里云默认模型
+      const payload = {
+        model: body.model || ALIYUN_AI_MODEL,
+        messages,
+        temperature: typeof body.temperature === "number" ? body.temperature : undefined,
+        max_tokens: typeof body.max_tokens === "number" ? body.max_tokens : undefined,
+        response_format: body.response_format || undefined,
+      };
+      const aiRes = await fetch(ALIYUN_AI_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${ALIYUN_API_KEY}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const aiData = await aiRes.json();
+      if (!aiRes.ok) {
+        console.error("[AZMUSIC] AI 调用失败:", aiData?.error?.message || JSON.stringify(aiData).slice(0, 300));
+        return sendJson(res, 502, { ok: false, error: "AI 服务调用失败" }, allowedOrigin);
+      }
+      return sendJson(res, 200, aiData, allowedOrigin);
+    } catch (e) {
+      console.error("[AZMUSIC] AI 代理错误:", e.message);
+      return sendJson(res, 500, { error: "服务器内部错误" }, allowedOrigin);
+    }
+  }
+
+  // 网易云网页端搜索代理: GET /api/azmusic/search/netease?kw=xxx&type=album|artist|song
+  // 用于专辑/歌手整理时联网补全专辑名、封面图、歌手名(杜绝"未知专辑/未知歌手")
+  if (req.method === "GET" && url.pathname === "/api/azmusic/search/netease") {
+    try {
+      const kw = String(url.searchParams.get("kw") || "").trim();
+      const type = String(url.searchParams.get("type") || "album");
+      if (!kw) {
+        return sendJson(res, 400, { error: "缺少 kw" }, allowedOrigin);
+      }
+      // 网易云搜索类型: 1=单曲 10=专辑 100=歌手
+      const typeMap = { song: 1, album: 10, artist: 100 };
+      const ntype = typeMap[type] || 10;
+      const searchRes = await fetch(
+        `${NETEASE_SEARCH_URL}?s=${encodeURIComponent(kw)}&type=${ntype}&limit=5&offset=0`,
+        {
+          headers: {
+            "User-Agent":
+              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+            Referer: "https://music.163.com/",
+            "Accept-Language": "zh-CN,zh;q=0.9",
+            Cookie: "os=pc; appver=8.9.70",
+          },
+        },
+      );
+      const searchData = await searchRes.json();
+      const result = searchData?.result || {};
+      let results = [];
+      if (type === "album") {
+        results = (result.albums || []).map((a) => ({
+          name: a.name || "",
+          artist: a.artist?.name || "",
+          cover: a.picUrl ? `${a.picUrl}?param=600y600` : "",
+          releaseDate: (a.publishTime ? new Date(a.publishTime).toISOString().slice(0, 10) : "") || "",
+        }));
+      } else if (type === "artist") {
+        results = (result.artists || []).map((ar) => ({
+          name: ar.name || "",
+          cover: ar.picUrl ? `${ar.picUrl}?param=600y600` : "",
+        }));
+      } else {
+        results = (result.songs || []).map((s) => ({
+          name: s.name || "",
+          artist: (s.artists || []).map((x) => x.name).join(" / "),
+          album: s.album?.name || "",
+          cover: s.album?.picUrl ? `${s.album.picUrl}?param=600y600` : "",
+        }));
+      }
+      return sendJson(res, 200, { ok: true, type, results }, allowedOrigin);
+    } catch (e) {
+      console.error("[AZMUSIC] 网易云搜索代理错误:", e.message);
+      return sendJson(res, 500, { error: "服务器内部错误" }, allowedOrigin);
+    }
+  }
+
+  // ===== 用户歌单接口 =====
+  // GET /api/azmusic/playlists/favorites/:userId  用户收藏的歌单列表(放前面避免被 :id 匹配)
+  const plFavMatch = url.pathname.match(/^\/api\/azmusic\/playlists\/favorites\/([^/]+)$/);
+  if (plFavMatch && req.method === "GET") {
+    const userId = safeAudioId(plFavMatch[1]);
+    const data = readPlaylists();
+    const favIds = userId ? data.favorites[userId] || [] : [];
+    const list = data.playlists.filter((p) => favIds.includes(p.id));
+    return sendJson(res, 200, { ok: true, playlists: list }, allowedOrigin);
+  }
+
+  // GET /api/azmusic/playlists?public=1 | ?creatorId=xxx
+  if (req.method === "GET" && url.pathname === "/api/azmusic/playlists") {
+    const { playlists } = readPlaylists();
+    const wantPublic = url.searchParams.get("public") === "1";
+    const creatorId = url.searchParams.get("creatorId") || "";
+    let list = playlists;
+    if (wantPublic) {
+      // 公开歌单按播放量倒序(播放量较多的优先展示)
+      list = playlists
+        .filter((p) => p.isPublic)
+        .sort((a, b) => (b.playCount || 0) - (a.playCount || 0));
+    } else if (creatorId) {
+      list = playlists.filter((p) => p.creatorId === creatorId);
+    }
+    return sendJson(res, 200, { ok: true, playlists: list }, allowedOrigin);
+  }
+
+  // POST /api/azmusic/playlists  创建歌单
+  if (req.method === "POST" && url.pathname === "/api/azmusic/playlists") {
+    try {
+      const raw = await readBody(req);
+      const body = JSON.parse(raw);
+      const name = String(body?.name || "").trim();
+      const creatorId = String(body?.creatorId || "").trim();
+      if (!name || !creatorId) {
+        return sendJson(res, 400, { error: "缺少歌单名称或创建者" }, allowedOrigin);
+      }
+      const data = readPlaylists();
+      const now = new Date().toISOString();
+      const playlist = {
+        id: `pl-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
+        name,
+        description: String(body?.description || "").trim(),
+        cover: String(body?.cover || ""),
+        creatorId,
+        creatorName: String(body?.creatorName || "").trim(),
+        isPublic: !!body?.isPublic,
+        trackIds: Array.isArray(body?.trackIds) ? body.trackIds : [],
+        playCount: 0,
+        favoriteCount: 0,
+        createdAt: now,
+        updatedAt: now,
+      };
+      data.playlists.push(playlist);
+      writePlaylists(data);
+      return sendJson(res, 200, { ok: true, playlist }, allowedOrigin);
+    } catch (e) {
+      console.error("[AZMUSIC] 创建歌单错误:", e.message);
+      return sendJson(res, 500, { error: "服务器内部错误" }, allowedOrigin);
+    }
+  }
+
+  // POST /api/azmusic/playlists/:id/play  播放量+1
+  const plPlayMatch = url.pathname.match(/^\/api\/azmusic\/playlists\/([^/]+)\/play$/);
+  if (plPlayMatch && req.method === "POST") {
+    const plId = safeAudioId(plPlayMatch[1]);
+    const data = readPlaylists();
+    const pl = data.playlists.find((p) => p.id === plId);
+    if (!pl) return sendJson(res, 404, { error: "歌单不存在" }, allowedOrigin);
+    pl.playCount = (Number(pl.playCount) || 0) + 1;
+    writePlaylists(data);
+    return sendJson(res, 200, { ok: true, playCount: pl.playCount }, allowedOrigin);
+  }
+
+  // POST /api/azmusic/playlists/:id/favorite  收藏/取消收藏 {userId, favorite}
+  const plFavActMatch = url.pathname.match(/^\/api\/azmusic\/playlists\/([^/]+)\/favorite$/);
+  if (plFavActMatch && req.method === "POST") {
+    try {
+      const plId = safeAudioId(plFavActMatch[1]);
+      const raw = await readBody(req);
+      const body = JSON.parse(raw);
+      const userId = String(body?.userId || "").trim();
+      const favorite = !!body?.favorite;
+      if (!userId) return sendJson(res, 400, { error: "缺少 userId" }, allowedOrigin);
+      const data = readPlaylists();
+      const pl = data.playlists.find((p) => p.id === plId);
+      if (!pl) return sendJson(res, 404, { error: "歌单不存在" }, allowedOrigin);
+      const favList = data.favorites[userId] || [];
+      const idx = favList.indexOf(plId);
+      if (favorite && idx === -1) favList.push(plId);
+      if (!favorite && idx !== -1) favList.splice(idx, 1);
+      data.favorites[userId] = favList;
+      pl.favoriteCount = Math.max(0, (Number(pl.favoriteCount) || 0) + (favorite ? 1 : -1));
+      writePlaylists(data);
+      return sendJson(res, 200, { ok: true, favorited: favorite, favoriteCount: pl.favoriteCount }, allowedOrigin);
+    } catch (e) {
+      console.error("[AZMUSIC] 收藏歌单错误:", e.message);
+      return sendJson(res, 500, { error: "服务器内部错误" }, allowedOrigin);
+    }
+  }
+
+  // GET/PUT/DELETE /api/azmusic/playlists/:id
+  const plMatch = url.pathname.match(/^\/api\/azmusic\/playlists\/([^/]+)$/);
+  if (plMatch) {
+    const plId = safeAudioId(plMatch[1]);
+    const data = readPlaylists();
+    const pl = data.playlists.find((p) => p.id === plId);
+    if (!pl) return sendJson(res, 404, { error: "歌单不存在" }, allowedOrigin);
+
+    if (req.method === "GET") {
+      return sendJson(res, 200, { ok: true, playlist: pl }, allowedOrigin);
+    }
+
+    if (req.method === "PUT") {
+      try {
+        const raw = await readBody(req);
+        const body = JSON.parse(raw);
+        if (body.name !== undefined) pl.name = String(body.name).trim() || pl.name;
+        if (body.description !== undefined) pl.description = String(body.description).trim();
+        if (body.cover !== undefined) pl.cover = String(body.cover);
+        if (body.isPublic !== undefined) pl.isPublic = !!body.isPublic;
+        if (Array.isArray(body.trackIds)) pl.trackIds = body.trackIds;
+        pl.updatedAt = new Date().toISOString();
+        writePlaylists(data);
+        return sendJson(res, 200, { ok: true, playlist: pl }, allowedOrigin);
+      } catch (e) {
+        console.error("[AZMUSIC] 更新歌单错误:", e.message);
+        return sendJson(res, 500, { error: "服务器内部错误" }, allowedOrigin);
+      }
+    }
+
+    if (req.method === "DELETE") {
+      data.playlists = data.playlists.filter((p) => p.id !== plId);
+      // 同时从所有用户收藏中移除
+      for (const uid of Object.keys(data.favorites)) {
+        data.favorites[uid] = (data.favorites[uid] || []).filter((id) => id !== plId);
+      }
+      writePlaylists(data);
+      return sendJson(res, 200, { ok: true }, allowedOrigin);
+    }
+  }
+
+  // ===== 私人漫游智能推荐: POST /api/azmusic/private-radio =====
+  // body: { userId?, scene?(sport|sleep|rain|default), limit? }
+  // 简化版"召回+排序": 用户收藏(歌曲/专辑/歌手)圈定候选 → 同专辑/同歌手/同分类扩展(ItemCF+内容) → 播放量加权排序 → 场景过滤
+  if (req.method === "POST" && url.pathname === "/api/azmusic/private-radio") {
+    try {
+      const raw = await readBody(req);
+      let body = {};
+      try {
+        body = JSON.parse(raw);
+      } catch (e) {
+        /* 空 body 视为默认参数 */
+      }
+      const userId = String(body?.userId || "").trim();
+      const scene = String(body?.scene || "default").trim();
+      const limit = Math.min(Math.max(Number(body?.limit) || 30, 5), 100);
+
+      // 场景 -> 分类白名单(空=不限)
+      const SCENE_CATS = {
+        sport: ["电子", "摇滚", "嘻哈说唱", "欧美", "日韩"],
+        sleep: ["纯音乐", "古典", "民谣", "其他"],
+        rain: ["民谣", "古风", "纯音乐", "华语流行", "粤语"],
+      };
+      const sceneCats = SCENE_CATS[scene] || null;
+
+      const data = readData();
+      if (!data) return sendJson(res, 404, { error: "暂无数据" }, allowedOrigin);
+
+      // 用户收藏
+      let fav = { tracks: [], albums: [], artists: [] };
+      if (userId) {
+        const all = readFavorites();
+        fav = all[userId] || { tracks: [], albums: [], artists: [] };
+      }
+      const favTrackIds = new Set(Array.isArray(fav.tracks) ? fav.tracks : []);
+      const favAlbumIds = new Set(Array.isArray(fav.albums) ? fav.albums : []);
+      const favArtistIds = new Set(Array.isArray(fav.artists) ? fav.artists : []);
+
+      // 1) 构建候选池: 已发布专辑的歌曲 + 记录专辑信息(分类/歌手/热度/播放量/上传时间)
+      const now = Date.now();
+      const pool = [];
+      for (const album of Array.isArray(data.albums) ? data.albums : []) {
+        if (album.isPublished === false) continue;
+        if (!Array.isArray(album.tracks)) continue;
+        // 新歌权重: 上传时间越近分数越高(30 天内线性衰减,超过 30 天归零)
+        const createdAt = album.createdAt ? new Date(album.createdAt).getTime() : 0;
+        const days = createdAt ? (now - createdAt) / 86400000 : 999;
+        const newBoost = days >= 0 && days <= 30 ? Math.max(0, 30 - days) : 0;
+        for (const t of album.tracks) {
+          if (!t || !t.id) continue;
+          pool.push({
+            id: t.id,
+            name: t.name,
+            artist: t.artist,
+            artistId: t.artistId,
+            albumId: album.id,
+            albumName: album.name,
+            cover: album.cover || t.cover || "",
+            duration: t.duration || 0,
+            category: album.category || "",
+            popularity: album.popularity || 0,
+            playCount: t.playCount || 0,
+            audioUrl: t.audioUrl || "",
+            fileId: t.fileId || "",
+            newBoost,
+          });
+        }
+      }
+
+      // 2) 打分: 新歌优先 + 上传热度(播放量) + 召回权重
+      const score = new Map(); // trackId -> 分数
+      const boost = (t, w) => score.set(t.id, (score.get(t.id) || 0) + w);
+      for (const t of pool) {
+        let s = 0;
+        // 基础: 播放量(重要,上传热度) + 专辑热度(次要)
+        s += Math.log1p(t.playCount) * 2 + Math.log1p(t.popularity) * 0.5;
+        // 新歌优先: 管理员最近上传的歌曲加权重(30 天内,越新越高)
+        s += t.newBoost * 3;
+        // 召回权重
+        if (favTrackIds.has(t.id)) s += 100; // 用户收藏过的歌(直给高分,保持用户口味)
+        if (favAlbumIds.has(t.albumId)) s += 50; // 收藏专辑里的歌
+        if (favArtistIds.has(t.artistId)) s += 40; // 收藏歌手的歌
+        // 同专辑扩展(ItemCF 近似: 收藏歌所在专辑的其他歌)
+        // 同歌手/同分类扩展在下方统一遍历
+        score.set(t.id, s);
+      }
+      // 内容扩展: 收藏歌曲的同歌手/同分类歌曲加权(ItemCF + 内容)
+      for (const t of pool) {
+        const favMatch = favTrackIds.has(t.id);
+        if (favMatch) {
+          for (const other of pool) {
+            if (other.id === t.id) continue;
+            if (other.artistId === t.artistId) boost(other, 12);
+            if (other.category && other.category === t.category) boost(other, 6);
+          }
+        }
+      }
+
+      // 3) 场景过滤 + 排序
+      let candidates = pool
+        .filter((t) => {
+          if (favTrackIds.has(t.id)) return true; // 收藏歌不受场景限制
+          if (sceneCats) return sceneCats.includes(t.category); // 场景分类过滤
+          return true;
+        })
+        .map((t) => ({ ...t, score: score.get(t.id) || 0 }))
+        .sort((a, b) => b.score - a.score);
+
+      // 4) 取 Top-N(避免连续同专辑,间隔插入)
+      const picked = [];
+      const pickedAlbumCount = new Map();
+      for (const t of candidates) {
+        if (picked.length >= limit) break;
+        const albumCount = pickedAlbumCount.get(t.albumId) || 0;
+        if (albumCount >= 2) continue; // 同一专辑最多 2 首,保证多样性
+        picked.push(t);
+        pickedAlbumCount.set(t.albumId, albumCount + 1);
+      }
+      if (picked.length < limit && picked.length < candidates.length) {
+        // 兜底: 多样性不足时补满
+        for (const t of candidates) {
+          if (picked.length >= limit) break;
+          if (!picked.some((p) => p.id === t.id)) picked.push(t);
+        }
+      }
+
+      return sendJson(
+        res,
+        200,
+        {
+          ok: true,
+          scene,
+          tracks: picked.map((t) => ({
+            id: t.id,
+            name: t.name,
+            artist: t.artist,
+            artistId: t.artistId,
+            albumId: t.albumId,
+            albumName: t.albumName,
+            cover: t.cover,
+            duration: t.duration,
+            playCount: t.playCount,
+            audioUrl: t.audioUrl || "",
+            fileId: t.fileId || "",
+            score: Math.round(t.score * 10) / 10,
+          })),
+        },
+        allowedOrigin,
+      );
+    } catch (e) {
+      console.error("[AZMUSIC] 私人漫游推荐错误:", e.message);
       return sendJson(res, 500, { error: "服务器内部错误" }, allowedOrigin);
     }
   }

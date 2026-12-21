@@ -80,7 +80,7 @@ export async function listFileIds(): Promise<string[]> {
 // 批量导入的音频同时上传到服务器,手机端/其他设备播放时从服务器拉取,
 // 不再依赖本机 IndexedDB。
 
-const AUDIO_API_BASE = import.meta.env.VITE_DATA_URL || "";
+const AUDIO_API_BASE = import.meta.env.VITE_DATA_URL || "https://azmusicservice.azayu.top";
 
 /** 上传音频到服务器临时文件夹(请求体为二进制),返回是否成功。AI 整理后需 commit 才进入正式目录 */
 export async function uploadFileToServer(id: string, blob: Blob): Promise<boolean> {

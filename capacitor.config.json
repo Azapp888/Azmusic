@@ -1,0 +1,12 @@
+{
+	"appId": "com.azayu.azmusic",
+	"appName": "Azmusic",
+	"webDir": "dist",
+	"server": {
+		"androidScheme": "https",
+		"allowNavigation": [
+			"azapplogin.azayu.top",
+			"azmusicservice.azayu.top"
+		]
+	}
+}

@@ -9,6 +9,8 @@ const NAV_ITEMS = [
   { to: "/category", label: "分类" },
   { to: "/artist", label: "歌手" },
   { to: "/ranking", label: "排行榜" },
+  { to: "/playlists", label: "歌单" },
+  { to: "/radio", label: "漫游" },
 ];
 
 // AzappLogin 个人中心地址(用户资料/收藏/应用管理都在统一用户中心)
@@ -194,7 +196,7 @@ export function Header() {
       </div>
 
       {/* 移动端导航 */}
-      <nav className="md:hidden flex items-center gap-1 px-4 pb-2 overflow-x-auto scrollbar-hide">
+      <nav className="md:hidden flex items-center gap-1 px-3 pb-2.5 overflow-x-auto scrollbar-hide">
         {NAV_ITEMS.map((item) => (
           <NavLink
             key={item.to}

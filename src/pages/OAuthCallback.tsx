@@ -71,9 +71,10 @@ export function OAuthCallback() {
         display: "flex",
         justifyContent: "center",
         alignItems: "center",
-        height: "100vh",
+        minHeight: "100dvh",
         fontFamily: "system-ui",
         fontSize: "18px",
+        padding: "24px",
       }}
     >
       <div style={{ textAlign: "center" }}>

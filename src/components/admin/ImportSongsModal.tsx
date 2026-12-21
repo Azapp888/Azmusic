@@ -6,7 +6,7 @@ import { saveFile, uploadFileToServer, commitAudioFiles } from "@/utils/fileStor
 import {
   parseMusicFile,
   inferWithDeepSeek,
-  getDeepSeekKey,
+  getAiApiKey,
   searchAlbumByTrack,
   generateAlbumDescription,
   splitArtists,
@@ -103,7 +103,7 @@ export function ImportSongsModal({ isOpen, onClose }: ImportSongsModalProps) {
   /** 识别所有文件:先读标签,缺失字段用 DeepSeek 补全 */
   const startRecognize = async () => {
     if (items.length === 0) return;
-    const apiKey = getDeepSeekKey();
+    const apiKey = getAiApiKey();
     if (aiEnabled && !apiKey) {
       setAiNotice("未配置 DeepSeek API Key,请先在「设置」中填写,否则将跳过 AI 识别");
     }
@@ -181,7 +181,7 @@ export function ImportSongsModal({ isOpen, onClose }: ImportSongsModalProps) {
 
   /** 对单项调用 AI 补全 */
   const aiComplete = async (key: number) => {
-    const apiKey = getDeepSeekKey();
+    const apiKey = getAiApiKey();
     if (!apiKey) {
       setAiNotice("未配置 DeepSeek API Key,请先在「设置」中填写");
       return;
@@ -202,7 +202,7 @@ export function ImportSongsModal({ isOpen, onClose }: ImportSongsModalProps) {
 
   /** AI 整理:对缺少专辑名/封面的条目联网搜索补全,缺歌名/歌手时用 AI 推断 */
   const organizeWithAI = async () => {
-    const apiKey = getDeepSeekKey();
+    const apiKey = getAiApiKey();
     if (!apiKey) {
       setAiNotice("未配置 DeepSeek API Key,AI 整理将仅进行 iTunes 联网搜索(专辑名/封面),歌名/歌手需手动补全");
     }
@@ -327,8 +327,8 @@ export function ImportSongsModal({ isOpen, onClose }: ImportSongsModalProps) {
         newAlbums++;
         newAlbumIds.push(albumRec.id);
         // 异步生成专辑简介(需 DeepSeek Key;失败则保持为空)
-        if (getDeepSeekKey()) {
-          generateAlbumDescription(albumName, displayArtist, getDeepSeekKey()).then((desc) => {
+        if (getAiApiKey()) {
+          generateAlbumDescription(albumName, displayArtist, getAiApiKey()).then((desc) => {
             if (desc) {
               useAlbumStore.getState().updateAlbum(albumRec!.id, { description: desc });
             }
@@ -376,7 +376,7 @@ export function ImportSongsModal({ isOpen, onClose }: ImportSongsModalProps) {
 
     // ===== AI 整理(temp 上传之后,commit 之前):对本次新建专辑做专辑名/主题色封面整理 =====
     let commitFailed = 0;
-    const aiKey = getDeepSeekKey();
+    const aiKey = getAiApiKey();
     if (aiKey && newAlbumIds.length > 0) {
       const storeNow = useAlbumStore.getState();
       const newAlbumsForAI = storeNow.albums
@@ -505,7 +505,7 @@ export function ImportSongsModal({ isOpen, onClose }: ImportSongsModalProps) {
         {step === "recognizing" && (
           <div className="py-14 text-center">
             <Loader2 className="w-10 h-10 text-primary-500 animate-spin mx-auto mb-4" />
-            <p className="text-sm font-medium text-surface-800">正在解析音频标签{aiEnabled && getDeepSeekKey() ? "与 AI 识别" : ""}...</p>
+            <p className="text-sm font-medium text-surface-800">正在解析音频标签{aiEnabled && getAiApiKey() ? "与 AI 识别" : ""}...</p>
             <p className="text-xs text-surface-400 mt-1">{progress}%</p>
             <div className="max-w-xs mx-auto mt-4 h-1.5 bg-surface-100 rounded-full overflow-hidden">
               <div className="h-full bg-gradient-to-r from-primary-400 to-primary-600 rounded-full transition-all duration-300" style={{ width: `${progress}%` }} />

@@ -53,7 +53,7 @@ server {
 
 HTTPS（推荐）：用 certbot 申请证书后增加 `listen 443 ssl;` 并做 80 → 443 跳转。
 
-> 若 AzappLogin 部署在独立域名，构建时设置 `VITE_LOGIN_URL=https://login.example.com`，并在 AzappLogin 侧配置 CORS 允许 `azmusic.example.com`。
+> 若 AzappLogin 部署在独立域名，构建时设置 `VITE_LOGIN_URL=https://azapplogin.azayu.top`，并在 AzappLogin 侧配置 CORS 允许 `azmusic.azayu.top`。数据后端构建时设置 `VITE_DATA_URL=https://azmusicservice.azayu.top`（前端一律直接调用该公网数据服务）。
 
 ## 3. Windows 桌面端
 
@@ -145,9 +145,10 @@ npm run android:open      # 用 Android Studio 打开工程
 | 项 | 值 | 说明 |
 |----|----|------|
 | 前端域名 | `https://azmusic.azayu.top` | 生产环境访问地址 |
+| 数据后端 | `https://azmusicservice.azayu.top` | AZMUSIC 数据/音频/歌单 API，前端一律调用此地址（`VITE_DATA_URL`） |
 | OAuth 客户端 | `client_id=azmusic` | 已在 AzappLogin `data/clients.json` 注册 |
 | OAuth 回调 | `https://azmusic.azayu.top/oauth/callback` | 已加入客户端 redirect_uris 白名单 |
-| `VITE_LOGIN_URL` | `https://login.example.com` 或留空走同域 `/api` | 构建时注入 |
+| `VITE_LOGIN_URL` | `https://azapplogin.azayu.top` 或留空走同域 `/api` | 构建时注入 |
 | CORS | 允许 Web 域名 / 原生来源 | AzappLogin 侧配置 |
 | `COOKIE_DOMAIN` | `.example.com` | 跨子域共享会话 |
 | `COOKIE_SAME_SITE` | `none` + `COOKIE_SECURE=true` | 跨站 Cookie 需 HTTPS |

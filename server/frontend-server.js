@@ -14,6 +14,7 @@ const app = express();
 const PORT = process.env.PORT || 3006;
 // 前端静态目录在项目根目录的 dist/（server/frontend-server.js 的上一级）
 const DIST_DIR = process.env.DIST_DIR || path.join(__dirname, '..', 'dist');
+// 数据后端公网地址 azmusicservice.azayu.top；本机部署时也可直接反代到 127.0.0.1:8004
 const DATA_BACKEND = process.env.DATA_BACKEND || 'http://127.0.0.1:8004';
 const LOGIN_BACKEND = process.env.LOGIN_BACKEND || 'http://127.0.0.1:8001';
 

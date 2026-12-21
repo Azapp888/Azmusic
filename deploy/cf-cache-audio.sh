@@ -48,7 +48,7 @@ NEW_RULE='{
       "default": 604800
     }
   },
-  "expression": "(http.host eq \"azmusic.azayu.top\" and http.request.uri.path starts_with \"/api/azmusic/audio/\" and http.request.method eq \"GET\")",
+  "expression": "(http.host eq \"azmusicservice.azayu.top\" and http.request.uri.path starts_with \"/api/azmusic/audio/\" and http.request.method eq \"GET\")",
   "description": "Cache AZMUSIC audio at edge",
   "enabled": true
 }'
@@ -91,7 +91,7 @@ ID=$(curl -s http://localhost:3006/api/azmusic/data --max-time 10 \
 if [[ -z "$ID" ]]; then
   echo "(跳过验证: 未能取到音频 ID)"
 else
-  URL="https://azmusic.azayu.top/api/azmusic/audio/$ID"
+  URL="https://azmusicservice.azayu.top/api/azmusic/audio/$ID"
   echo "第 1 次请求(应回源, MISS 或 DYNAMIC):"
   curl -sk -o /dev/null -D - -H "Range: bytes=0-0" "$URL" --max-time 60 | grep -iE "^HTTP/|cf-cache-status|age:" || true
   sleep 1

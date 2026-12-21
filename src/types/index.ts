@@ -62,3 +62,19 @@ export interface Announcement {
   releaseDate: string;
   title: string;
 }
+
+/** 用户歌单 */
+export interface Playlist {
+  id: string;
+  name: string;
+  description: string;
+  cover: string;
+  creatorId: string; // 创建者 uid
+  creatorName: string;
+  isPublic: boolean; // 是否公开
+  trackIds: string[]; // 歌曲 id 列表
+  playCount: number; // 播放量
+  favoriteCount: number; // 收藏数
+  createdAt: string;
+  updatedAt: string;
+}

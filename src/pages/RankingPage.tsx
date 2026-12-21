@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Play, Pause, Trophy } from "lucide-react";
 import { useAlbumStore, usePlayerStore } from "@/stores";
 import { CoverArt } from "@/components/common/CoverArt";
+import { DownloadButton } from "@/components/common/DownloadButton";
 import { formatTime } from "@/lib/utils";
 
 type TabKey = "hot" | "new" | "album";
@@ -102,6 +103,7 @@ export function RankingPage() {
                 <span className="hidden sm:block w-16 text-center text-xs text-surface-400 tabular-nums">
                   {formatTime(track.duration)}
                 </span>
+                <DownloadButton track={track} />
               </div>
             );
           })}

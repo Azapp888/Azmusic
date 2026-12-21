@@ -11,12 +11,14 @@ import {
   Shuffle,
   Repeat,
   Repeat1,
+  Download,
 } from "lucide-react";
 import { usePlayerStore, useUserStore } from "@/stores";
 import { formatTime } from "@/lib/utils";
 import { CoverArt } from "@/components/common/CoverArt";
 import { PlaylistModal } from "./PlaylistModal";
 import { FullPlayer } from "./FullPlayer";
+import { downloadTrack } from "@/utils/download";
 
 /**
  * 底部播放栏
@@ -57,6 +59,16 @@ export function PlayerBar() {
       removeFavoriteTrack(currentTrack.id);
     } else {
       addFavoriteTrack(currentTrack.id);
+    }
+  };
+
+  const handleDownload = async () => {
+    if (!currentTrack) return;
+    const result = await downloadTrack(currentTrack);
+    try {
+      alert(result.message);
+    } catch {
+      /* ignore */
     }
   };
 
@@ -173,8 +185,15 @@ export function PlayerBar() {
                   </div>
                 </div>
 
-                {/* 右侧:收藏 + 音量 + 播放列表 */}
+                {/* 右侧:下载 + 收藏 + 音量 + 播放列表 */}
                 <div className="flex items-center gap-2 flex-shrink-0">
+                  <button
+                    onClick={handleDownload}
+                    title="下载歌曲"
+                    className="p-1.5 rounded-full text-surface-500 hover:text-primary-600 transition-colors"
+                  >
+                    <Download className="w-4 h-4" />
+                  </button>
                   <button
                     onClick={handleFav}
                     title={isFav ? "取消收藏" : "收藏"}
@@ -229,10 +248,12 @@ export function PlayerBar() {
           />
         </div>
 
-        {/* 60px 播放栏主体 */}
+        {/* 60px 播放栏主体(含底部安全区) */}
         <div
-          className="h-[60px] flex items-center px-4"
+          className="flex items-center px-4"
           style={{
+            height: "calc(60px + env(safe-area-inset-bottom, 0px))",
+            paddingBottom: "env(safe-area-inset-bottom, 0px)",
             background: "rgba(255, 255, 255, 0.92)",
             backdropFilter: "blur(20px) saturate(150%)",
             WebkitBackdropFilter: "blur(20px) saturate(150%)",
@@ -253,8 +274,15 @@ export function PlayerBar() {
             </div>
           </button>
 
-          {/* 右侧:播放/暂停 + 列表 */}
+          {/* 右侧:下载 + 播放/暂停 + 列表 */}
           <div className="flex items-center gap-1 flex-shrink-0">
+            <button
+              onClick={handleDownload}
+              title="下载歌曲"
+              className="p-2 rounded-full text-surface-500 hover:text-primary-600 active:scale-95 transition-colors"
+            >
+              <Download className="w-5 h-5" />
+            </button>
             <button
               onClick={togglePlay}
               title={isPlaying ? "暂停" : "播放"}

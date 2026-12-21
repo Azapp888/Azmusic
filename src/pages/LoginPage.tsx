@@ -31,16 +31,16 @@ export function LoginPage() {
   }, [isLoggedIn, navigate]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-surface-50 px-4">
+    <div className="min-h-screen flex items-center justify-center bg-surface-50 px-4 py-8">
       <div className="w-full max-w-md">
         {/* Logo */}
         <div className="text-center mb-8">
-          <img src="/favicon.svg" alt="AZMUSIC" className="h-24 mx-auto mb-4" />
+          <img src="/favicon.svg" alt="AZMUSIC" className="h-20 sm:h-24 mx-auto mb-4" />
           <h1 className="text-3xl font-bold text-surface-900 tracking-tight brand-font">AZMUSIC</h1>
           <p className="text-sm text-surface-500 mt-1">大众音乐平台 · 统一账号登录</p>
         </div>
 
-        <div className="bg-white rounded-2xl shadow-card p-8">
+        <div className="bg-white rounded-2xl shadow-card p-6 sm:p-8">
           {/* Azapp 统一账号授权登录 */}
           <a
             href={OAUTH_AUTHORIZE_URL}
@@ -55,7 +55,7 @@ export function LoginPage() {
                 window.open(OAUTH_AUTHORIZE_URL, "_blank", "noopener");
               }
             }}
-            className="w-full flex items-center justify-center gap-2 py-3 rounded-full bg-primary-500 hover:bg-primary-600 text-white text-sm font-semibold transition-colors"
+            className="w-full flex items-center justify-center gap-2 py-3.5 rounded-full bg-primary-500 hover:bg-primary-600 text-white text-sm font-semibold transition-colors active:scale-[0.98]"
           >
             <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />

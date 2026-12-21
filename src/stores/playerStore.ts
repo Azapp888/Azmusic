@@ -3,8 +3,8 @@ import type { Track } from "@/types";
 import { getPlayableBlobUrl } from "@/utils/fileStorage";
 import { useAlbumStore } from "@/stores/albumStore";
 
-// AZMUSIC 数据后端地址(与 albumStore 一致,走前端代理)
-const DATA_API_BASE = import.meta.env.VITE_DATA_URL || "";
+// AZMUSIC 数据后端地址(与 albumStore 一致,指向 azmusicservice.azayu.top)
+const DATA_API_BASE = import.meta.env.VITE_DATA_URL || "https://azmusicservice.azayu.top";
 
 // 播放量上报去重:同一首歌 60 秒内只报一次,避免暂停/恢复刷量
 let lastReportedTrackId = "";
@@ -85,6 +85,67 @@ async function applySource(audio: HTMLAudioElement, track: Track) {
   audio.src = track.audioUrl;
 }
 
+/** Fisher-Yates 洗牌 */
+function shuffle<T>(arr: T[]): T[] {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/**
+ * 构建同类型播放列表:
+ * 1) 专辑内歌曲优先(用户在专辑中播放时,先播专辑内歌曲)
+ * 2) 补充同歌手、同分类的其他专辑歌曲
+ * 3) 当前曲目置顶,专辑内其余歌曲紧随其后(随机),同类补充歌曲随机排列
+ */
+function buildSimilarPlaylist(track: Track): Track[] {
+  const { albums } = useAlbumStore.getState();
+  const currentAlbum = albums.find((a) => a.id === track.albumId);
+  const category = currentAlbum?.category;
+
+  // 专辑内歌曲(含当前曲目),去掉未发布专辑
+  const albumTracks = (currentAlbum?.tracks || []).filter(
+    (t) => t.id !== track.id && currentAlbum?.isPublished !== false,
+  );
+
+  // 同歌手(排除当前专辑)
+  const sameArtist = albums
+    .filter((a) => a.id !== track.albumId && a.isPublished !== false)
+    .flatMap((a) => a.tracks)
+    .filter((t) => t.id !== track.id && t.artistId && t.artistId === track.artistId);
+
+  // 同分类(排除当前专辑)
+  const sameCategory = category
+    ? albums
+        .filter((a) => a.id !== track.albumId && a.isPublished !== false && a.category === category)
+        .flatMap((a) => a.tracks)
+        .filter((t) => t.id !== track.id)
+    : [];
+
+  // 去重(按 id)
+  const seen = new Set<string>([track.id]);
+  const result: Track[] = [track];
+  const pushUnique = (list: Track[]) => {
+    for (const t of list) {
+      if (!seen.has(t.id)) {
+        seen.add(t.id);
+        result.push(t);
+      }
+    }
+  };
+
+  // 专辑内歌曲随机顺序,紧跟当前曲目
+  pushUnique(shuffle(albumTracks));
+  // 同类补充: 同歌手优先,再同分类,整体随机
+  pushUnique(shuffle(sameArtist));
+  pushUnique(shuffle(sameCategory));
+
+  return result;
+}
+
 export const usePlayerStore = create<PlayerState>((set, get) => ({
   currentTrack: null,
   playlist: [],
@@ -102,12 +163,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   showFullPlayer: false,
 
   play: (track, clickPosition) => {
-    const { audioElement, playlist } = get();
+    const { audioElement } = get();
     if (!audioElement) return;
-    let nextPlaylist = playlist;
-    if (!playlist.some((t) => t.id === track.id)) {
-      nextPlaylist = [...playlist, track];
-    }
+    // 单曲播放:自动生成同类型歌单(专辑内优先,同歌手/同分类随机补充)
+    const nextPlaylist = buildSimilarPlaylist(track);
     set({
       currentTrack: track,
       playlist: nextPlaylist,

@@ -73,7 +73,7 @@ AZMUSIC 采用「纯前端 SPA + 外部统一账号服务」的架构。音乐�
 
 ### 4.3 userStore（对接 AzappLogin）
 
-- `API_BASE = import.meta.env.VITE_LOGIN_URL || "http://localhost:8000"`。
+- `API_BASE = import.meta.env.VITE_LOGIN_URL`（登录服务，生产为 `https://azapplogin.azayu.top`）；数据后端 `DATA_API_BASE = import.meta.env.VITE_DATA_URL || "https://azmusicservice.azayu.top"`。
 - 会话：Cookie（`credentials: "include"`）+ 可选 `Authorization: Bearer <token>`。
 - 本地持久化键：`azmusic_user` / `azmusic_token` / `azmusic_refresh_token`。
 - `checkAuth()` 启动时校验会话；后端不可达时保留本地登录态（降级可用）。

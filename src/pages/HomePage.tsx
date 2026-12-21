@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
-import { Play, ChevronRight, ChevronLeft, Heart, TrendingUp, Sparkles, Mic2 } from "lucide-react";
-import { useAlbumStore, usePlayerStore, useUserStore } from "@/stores";
+import { Play, ChevronRight, ChevronLeft, Heart, TrendingUp, Sparkles, Mic2, ListMusic, Globe, Radio } from "lucide-react";
+import { useAlbumStore, usePlayerStore, useUserStore, usePlaylistStore } from "@/stores";
 import { CoverArt } from "@/components/common/CoverArt";
+import { DownloadButton } from "@/components/common/DownloadButton";
 import { formatTime } from "@/lib/utils";
 import type { Album } from "@/types";
 
@@ -90,7 +91,7 @@ function Banner() {
 
   return (
     <div
-      className="relative h-48 sm:h-60 rounded-2xl overflow-hidden shadow-card"
+      className="relative h-40 sm:h-60 rounded-2xl overflow-hidden shadow-card"
       onTouchStart={(e) => {
         touchStartX.current = e.touches[0]?.clientX ?? null;
       }}
@@ -259,6 +260,10 @@ function TrackRow({ track, index }: { track: any; index: number }) {
       <span className="text-xs text-surface-400 tabular-nums hidden sm:block">
         {formatTime(track.duration)}
       </span>
+      {/* 下载 */}
+      <div className="opacity-0 group-hover:opacity-100 transition-opacity">
+        <DownloadButton track={track} />
+      </div>
       {/* 红心收藏(播放键左侧) */}
       <button
         onClick={handleFav}
@@ -279,9 +284,10 @@ function TrackRow({ track, index }: { track: any; index: number }) {
 }
 
 export function HomePage() {
-  const { getTopAlbums, getNewAlbums, getHotTracks, artists } = useAlbumStore();
+  const { getTopAlbums, getNewAlbums, getHotTracks, artists, getTrackById } = useAlbumStore();
   // 每次进入页面随机刷新热门专辑/新碟(只展示有封面的专辑)
   const [shuffled, setShuffled] = useState<{ top: Album[]; fresh: Album[] } | null>(null);
+  const { publicPlaylists, loadPublicPlaylists } = usePlaylistStore();
 
   useEffect(() => {
     const withCover = (list: Album[]) => list.filter((a) => a.cover);
@@ -290,6 +296,8 @@ export function HomePage() {
       top: shuffle(withCover(getTopAlbums(100))).slice(0, 8),
       fresh: shuffle(withCover(getNewAlbums(100))).slice(0, 8),
     });
+    // 加载公开歌单(服务器按播放量倒序)
+    loadPublicPlaylists();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -297,10 +305,82 @@ export function HomePage() {
   const newAlbums = shuffled?.fresh ?? [];
   const hotTracks = getHotTracks(10);
   const featuredArtists = artists.slice(0, 6);
+  // 首页歌单推荐:播放量优先(服务器已排序),最多展示 8 个
+  const recommendPlaylists = publicPlaylists.slice(0, 8);
 
   return (
     <div className="pt-4 space-y-10">
       <Banner />
+
+      {/* 私人漫游入口:智能推荐(召回+排序+场景) */}
+      <section>
+        <Link
+          to="/radio"
+          className="group relative block overflow-hidden rounded-3xl p-5 sm:p-6 text-white"
+          style={{
+            background: "linear-gradient(135deg, #7c3aed 0%, #db2777 55%, #f59e0b 120%)",
+          }}
+        >
+          <div className="absolute -top-14 -right-14 w-48 h-48 rounded-full bg-white/10 blur-2xl group-hover:scale-125 transition-transform duration-500" />
+          <div className="relative z-10 flex items-center gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-white/15 backdrop-blur flex items-center justify-center flex-shrink-0">
+              <Radio className="w-6 h-6" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <h2 className="text-lg font-bold">私人漫游</h2>
+              <p className="text-xs text-white/80 mt-0.5 truncate">根据你的收藏智能推荐,运动/助眠/雨天随心切换</p>
+            </div>
+            <span className="flex items-center gap-1 text-sm font-medium flex-shrink-0 opacity-80 group-hover:opacity-100 transition-opacity">
+              进入漫游 <ChevronRight className="w-4 h-4" />
+            </span>
+          </div>
+        </Link>
+      </section>
+
+      {/* 歌单推荐:大家公开的歌单,播放量多的优先展示 */}
+      {recommendPlaylists.length > 0 && (
+        <section>
+          <SectionTitle
+            icon={<ListMusic className="w-5 h-5 text-primary-500" />}
+            title="歌单推荐"
+            link="/playlists"
+          />
+          <div className="flex gap-4 overflow-x-auto scrollbar-hide pb-2 -mx-1 px-1">
+            {recommendPlaylists.map((pl) => {
+              const coverTrack = pl.trackIds
+                .map((id) => getTrackById(id))
+                .find((t): t is NonNullable<typeof t> => !!t);
+              return (
+                <Link
+                  key={pl.id}
+                  to="/playlists"
+                  className="w-36 sm:w-44 flex-shrink-0 card-interactive group overflow-hidden"
+                >
+                  <div className="relative aspect-square overflow-hidden">
+                    <CoverArt
+                      src={coverTrack?.cover || pl.cover}
+                      title={pl.name}
+                      className="group-hover:scale-105 transition-transform duration-300"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
+                    <span className="absolute top-2 left-2 flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-black/40 backdrop-blur text-[10px] text-white">
+                      <Globe className="w-2.5 h-2.5" /> {pl.playCount || 0} 播放
+                    </span>
+                  </div>
+                  <div className="p-2.5">
+                    <p className="text-xs font-semibold text-surface-900 truncate group-hover:text-primary-600 transition-colors">
+                      {pl.name}
+                    </p>
+                    <p className="text-[11px] text-surface-400 mt-0.5 truncate">
+                      {pl.creatorName} · 收藏 {pl.favoriteCount || 0}
+                    </p>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* 热门专辑 */}
       <section>

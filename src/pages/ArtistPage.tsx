@@ -4,6 +4,7 @@ import { Play, Pause, Heart, UserPlus } from "lucide-react";
 import { useAlbumStore, usePlayerStore, useUserStore } from "@/stores";
 import { CoverArt } from "@/components/common/CoverArt";
 import { CollapsibleText } from "@/components/common/CollapsibleText";
+import { DownloadButton } from "@/components/common/DownloadButton";
 import { formatTime, formatCount } from "@/lib/utils";
 
 export function ArtistPage() {
@@ -144,6 +145,7 @@ export function ArtistPage() {
                 <span className="text-xs text-surface-400 tabular-nums w-12 text-right flex-shrink-0 hidden sm:block">
                   {formatTime(track.duration)}
                 </span>
+                <DownloadButton track={track} />
               </div>
             );
           })}

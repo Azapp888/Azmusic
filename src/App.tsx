@@ -10,6 +10,9 @@ import {
   RankingPage,
   SearchPage,
   CategoryPage,
+  PlaylistsPage,
+  PlaylistDetailPage,
+  PrivateRadioPage,
   UserCenterPage,
   AdminDashboard,
   LoginPage,
@@ -43,12 +46,15 @@ export default function App() {
           display: "flex",
           justifyContent: "center",
           alignItems: "center",
-          height: "100vh",
+          minHeight: "100dvh",
           fontFamily: "system-ui",
           fontSize: "18px",
         }}
       >
-        <div>🎵 正在加载音乐库...</div>
+        <div style={{ textAlign: "center" }}>
+          <div style={{ fontSize: "40px", marginBottom: "12px" }}>🎵</div>
+          <div>正在加载音乐库...</div>
+        </div>
       </div>
     );
   }
@@ -65,6 +71,9 @@ export default function App() {
           <Route path="/ranking" element={<RankingPage />} />
           <Route path="/search" element={<SearchPage />} />
           <Route path="/category" element={<CategoryPage />} />
+          <Route path="/playlists" element={<PlaylistsPage />} />
+          <Route path="/playlist/:id" element={<PlaylistDetailPage />} />
+          <Route path="/radio" element={<PrivateRadioPage />} />
           <Route path="/user" element={<UserCenterPage />} />
           <Route path="/admin" element={<AdminDashboard />} />
         </Route>

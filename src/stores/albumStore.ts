@@ -1,7 +1,8 @@
 import { create } from "zustand";
 import type { Album, Track, Artist, Announcement } from "@/types";
 import { mockAlbums, mockArtists, mockAnnouncements } from "@/mocks";
-import { splitArtists } from "@/utils/musicMetadata";
+import { splitArtists, getAiApiKey } from "@/utils/musicMetadata";
+import { ensureDailyBanner } from "@/utils/dailyBanner";
 
 // 分类集合（导航分类页 + 后台分类设置共用）
 export const CATEGORIES = [
@@ -25,8 +26,8 @@ type SortOrder = "asc" | "desc";
 // 管理后台数据覆盖层(持久化到 localStorage,刷新后管理改动仍生效)
 const LS_ADMIN = "azmusic_admin_data";
 
-// AZMUSIC 数据后端地址（同源相对路径，走 azmusic.azayu.top 由前端服务代理到 8004）
-const DATA_API_BASE = import.meta.env.VITE_DATA_URL || "";
+// AZMUSIC 数据后端地址（一律指向 azmusicservice.azayu.top 公网数据服务）
+const DATA_API_BASE = import.meta.env.VITE_DATA_URL || "https://azmusicservice.azayu.top";
 
 /** 从服务器拉取全量数据；无数据/出错返回 null */
 async function fetchBackendData(): Promise<AdminOverlay | null> {
@@ -139,6 +140,8 @@ interface AlbumStore {
   deleteAnnouncement: (id: string) => void;
   reorderAnnouncements: (id: string, direction: "up" | "down") => void;
   updateArtist: (id: string, patch: Partial<Artist>) => void;
+  deleteArtist: (id: string) => void;
+  removeDuplicateTracks: () => number;
   normalizeArtists: () => { merged: number; split: number; removed: number };
   resetData: () => void;
 }
@@ -212,6 +215,26 @@ export const useAlbumStore = create<AlbumStore>((set, get) => {
       } else {
         // 服务器无数据：把当前状态(本地/mock)初始化到服务器
         saveToBackend({ albums: get().albums, artists: get().artists, announcements: get().announcements });
+      }
+
+      // ===== 每日轮播:每天随机换 5 张有封面的专辑,用 AI 自动起标题 =====
+      // 当天已生成过(缓存命中)则跳过,避免刷新页面重复调用 AI
+      try {
+        const banner = await ensureDailyBanner(
+          get().albums,
+          mockAnnouncements,
+          getAiApiKey(),
+        );
+        if (banner) {
+          set({ announcements: banner.announcements });
+          saveOverlay({
+            albums: get().albums,
+            artists: get().artists,
+            announcements: banner.announcements,
+          });
+        }
+      } catch {
+        /* 每日轮播失败不影响主流程 */
       }
     },
 
@@ -432,6 +455,48 @@ export const useAlbumStore = create<AlbumStore>((set, get) => {
       );
       set({ artists });
       saveOverlay({ albums: get().albums, artists, announcements: get().announcements });
+    },
+
+    // 删除歌手:同时删除其名下所有专辑与歌曲,并清理引用这些专辑的轮播
+    deleteArtist: (id) => {
+      const { artists, announcements } = get();
+      const removedAlbumIds = new Set(
+        get().albums.filter((album) => album.artistId === id).map((album) => album.id),
+      );
+      const albums = syncAlbumTracksCover(
+        get().albums.filter((album) => album.artistId !== id),
+      );
+      const nextAnnouncements = announcements.filter((ann) => !removedAlbumIds.has(ann.albumId));
+      set({
+        albums,
+        tracks: buildTracks(albums),
+        artists: artists.filter((artist) => artist.id !== id),
+        announcements: nextAnnouncements,
+      });
+      saveOverlay({ albums, artists: get().artists, announcements: nextAnnouncements });
+    },
+
+    // 自动删除重复歌曲:同专辑内同名(歌名一致)重复曲目仅保留第一首
+    // 返回删除的歌曲数量
+    removeDuplicateTracks: () => {
+      let removed = 0;
+      const albums = get().albums.map((album) => {
+        const seen = new Set<string>();
+        const tracks = album.tracks.filter((t) => {
+          const key = (t.name || "").trim().toLowerCase();
+          if (!key) return true;
+          if (seen.has(key)) {
+            removed++;
+            return false;
+          }
+          seen.add(key);
+          return true;
+        });
+        return { ...album, tracks };
+      });
+      set({ albums, tracks: buildTracks(albums) });
+      saveOverlay({ albums, artists: get().artists, announcements: get().announcements });
+      return removed;
     },
 
     /**

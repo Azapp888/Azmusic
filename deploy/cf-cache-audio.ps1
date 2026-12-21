@@ -50,7 +50,7 @@ $newRule = @{
             default = 604800
         }
     }
-    expression = '(http.host eq "azmusic.azayu.top" and starts_with(http.request.uri.path, "/api/azmusic/audio/") and http.request.method eq "GET")'
+    expression = '(http.host eq "azmusicservice.azayu.top" and starts_with(http.request.uri.path, "/api/azmusic/audio/") and http.request.method eq "GET")'
     description = "Cache AZMUSIC audio at edge"
     enabled = $true
 }
@@ -92,7 +92,7 @@ try {
     Write-Host "(Could not get audio ID locally, skip verify)"
 }
 if ($id) {
-    $url = "https://azmusic.azayu.top/api/azmusic/audio/$id"
+    $url = "https://azmusicservice.azayu.top/api/azmusic/audio/$id"
     Write-Host "Request 1 (should be origin, DYNAMIC or MISS):"
     curl.exe -sk -o NUL -D - -H "Range: bytes=0-0" $url --max-time 60 | Select-String -Pattern "^HTTP/|cf-cache-status|^age:"
     Start-Sleep -Seconds 1

@@ -4,6 +4,7 @@ import { Play, Pause, Heart, Clock } from "lucide-react";
 import { useAlbumStore, usePlayerStore, useUserStore } from "@/stores";
 import { CoverArt } from "@/components/common/CoverArt";
 import { CollapsibleText } from "@/components/common/CollapsibleText";
+import { DownloadButton } from "@/components/common/DownloadButton";
 import { formatTime } from "@/lib/utils";
 
 export function AlbumDetailPage() {
@@ -42,15 +43,15 @@ export function AlbumDetailPage() {
   return (
     <div className="space-y-8">
       {/* 专辑头部 */}
-      <div className="flex flex-col sm:flex-row gap-6 items-start">
-        <div className="w-44 h-44 sm:w-56 sm:h-56 rounded-2xl overflow-hidden shadow-xl flex-shrink-0">
+      <div className="flex flex-col sm:flex-row gap-5 sm:gap-6 items-start">
+        <div className="w-36 h-36 sm:w-56 sm:h-56 rounded-2xl overflow-hidden shadow-xl flex-shrink-0 mx-auto sm:mx-0">
           <CoverArt src={album.cover} title={album.name} />
         </div>
-        <div className="flex-1 min-w-0">
+        <div className="flex-1 min-w-0 w-full">
           <span className="tag-primary mb-3 inline-flex">
             {album.type === "full" ? "专辑" : album.type === "mini" ? "迷你专辑" : "单曲"}
           </span>
-          <h1 className="text-3xl font-bold text-surface-900">{album.name}</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold text-surface-900">{album.name}</h1>
           <div className="flex items-center gap-2 mt-2 text-sm text-surface-500">
             <Link to={`/artist/${album.artistId}`} className="hover:text-primary-600 transition-colors font-medium">
               {album.artist}
@@ -135,6 +136,7 @@ export function AlbumDetailPage() {
                 <span className="hidden sm:block w-16 text-center text-xs text-surface-400 tabular-nums">
                   {formatTime(track.duration)}
                 </span>
+                <DownloadButton track={track} />
                 <button
                   onClick={(e) => {
                     e.stopPropagation();

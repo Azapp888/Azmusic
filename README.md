@@ -88,6 +88,8 @@ npm install
 # 2. 启动开发服务（默认 http://localhost:3000，/api 已代理到 http://localhost:8000）
 npm run dev
 
+# 生产环境数据后端地址统一为 https://azmusicservice.azayu.top（见 .env 的 VITE_DATA_URL）
+
 # 3. 生产构建（产物在 dist/，纯静态文件）
 npm run build
 npm run preview   # 本地预览
@@ -186,7 +188,7 @@ Azmusic/
 ### 使用注意事项
 
 1. **音频版权**：歌曲文件受版权保护，请使用自有版权或已授权音频，本项目不提供任何音频内容；
-2. **登录依赖**：登录/注册依赖 AzappLogin 统一用户中心，未启动时站点浏览、播放、收藏不受影响；`VITE_LOGIN_URL` 默认 `http://localhost:8000`，生产环境改为实际地址（见 `.env.example`）；
+2. **登录依赖**：登录/注册依赖 AzappLogin 统一用户中心，未启动时站点浏览、播放、收藏不受影响；`VITE_LOGIN_URL` 默认 `http://localhost:8000`，生产环境改为 `https://azapplogin.azayu.top`；数据后端 `VITE_DATA_URL` 生产环境一律为 `https://azmusicservice.azayu.top`（见 `.env.example`）；
 3. **Android 包签名**：仓库内 APK 为 Debug 签名，适合体验与内测；正式发布请配置 release 签名（keystore）后执行 `npm run android:release`；
 4. **文件大小**：Windows 安装包约 110MB，通过 Git LFS 管理，拉取分支时请确保已安装 `git-lfs`；
 5. **环境变量**：`.env` 属于本地配置（已被忽略），请勿提交任何真实密钥。

@@ -1,8 +1,10 @@
 import { create } from "zustand";
 import type { User } from "@/types";
 
-// AzappLogin 统一用户中心服务地址（同源相对路径）
+// AzappLogin 统一用户中心服务地址（同源相对路径，生产为 https://azapplogin.azayu.top）
 const API_BASE = import.meta.env.VITE_LOGIN_URL || "";
+// AZMUSIC 数据后端地址（收藏跨设备同步等数据接口，一律指向 azmusicservice.azayu.top）
+const DATA_API_BASE = import.meta.env.VITE_DATA_URL || "https://azmusicservice.azayu.top";
 // AzappLogin 对外可访问地址（头像等静态资源，浏览器需能访问）
 const LOGIN_PUBLIC_BASE = "https://azapplogin.azayu.top";
 
@@ -76,7 +78,7 @@ interface FavoritesData {
 /** 从服务器拉取用户收藏;无数据/失败返回 null */
 async function fetchFavoritesFromServer(userId: string): Promise<FavoritesData | null> {
   try {
-    const res = await fetch(`${API_BASE}/api/azmusic/favorites/${encodeURIComponent(userId)}`);
+    const res = await fetch(`${DATA_API_BASE}/api/azmusic/favorites/${encodeURIComponent(userId)}`);
     if (!res.ok) return null;
     const data = await res.json();
     if (!data?.ok || !data.favorites) return null;
@@ -93,7 +95,7 @@ async function fetchFavoritesFromServer(userId: string): Promise<FavoritesData |
 /** 将收藏推送到服务器(异步,失败静默,下次变更重试) */
 function pushFavoritesToServer(userId: string, favorites: FavoritesData) {
   try {
-    fetch(`${API_BASE}/api/azmusic/favorites/${encodeURIComponent(userId)}`, {
+    fetch(`${DATA_API_BASE}/api/azmusic/favorites/${encodeURIComponent(userId)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(favorites),

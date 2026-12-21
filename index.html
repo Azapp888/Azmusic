@@ -3,10 +3,36 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#7c3aed" />
     <meta name="description" content="AZMUSIC 音乐平台 - 大众音乐,发现好音乐" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>AZMUSIC - 大众音乐分享平台</title>
+    <style>
+      /* 移动端安全区适配:全屏页面避开刘海/底部手势条 */
+      html, body {
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        overscroll-behavior-y: none;
+        -webkit-tap-highlight-color: transparent;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      input, textarea {
+        -webkit-user-select: text;
+        user-select: text;
+      }
+      /* 100vh 在移动端地址栏弹出时不准,统一用 100dvh(不支持的浏览器回退 100vh) */
+      @supports (height: 100dvh) {
+        .min-h-screen, .h-screen {
+          min-height: 100dvh !important;
+        }
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
